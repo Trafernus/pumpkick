@@ -9,7 +9,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(PumpKick
-  COMPANY_NAME "Mogollon"
+  COMPANY_NAME "DJAMP TOOLS V1"
   PLUGIN_MANUFACTURER_CODE Mgln
   PLUGIN_CODE Pmpk
   FORMATS VST3 Standalone
