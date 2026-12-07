@@ -24,5 +24,4 @@ target_sources(PumpKick PRIVATE Source/PluginProcessor.cpp Source/PluginEditor.c
 target_compile_definitions(PumpKick PUBLIC
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 
-target_link_libraries(PumpKick
-  PRIVATE juce::juce_audio_utils juce::juce_dsp)
+target_link_libraries(PumpKick PRIVATE juce::juce_audio_utils juce::juce_dsp)
