@@ -25,5 +25,4 @@ target_compile_definitions(PumpKick PUBLIC
   JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
 
 target_link_libraries(PumpKick
-  PRIVATE juce::juce_audio_utils juce::juce_dsp
-  PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lib_flags)
+  PRIVATE juce::juce_audio_utils juce::juce_dsp)
