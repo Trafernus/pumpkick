@@ -1,0 +1,17 @@
+name: Build PumpKick
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S PumpKick/PumpKick -B build -G "Visual Studio 17 2022" -A x64
+      - run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PumpKick-Windows
+          path: |
+            build/PumpKick_artefacts/Release/VST3/
+            build/PumpKick_artefacts/Release/Standalone/
