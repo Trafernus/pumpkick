@@ -20,18 +20,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout PumpKickProcessor::createLay
     using NR = NormalisableRange<float>;
     std::vector<std::unique_ptr<RangedAudioParameter>> ps;
 
+    auto pct = [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; };
+    auto ms  = [] (float v, int) { return String (v, 1) + " ms"; };
+    auto hz  = [] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (roundToInt (v)) + " Hz"; };
+    auto db  = [] (float v, int) { return String (v, 1) + " dB"; };
+    auto attr = [] (std::function<String (float, int)> fn) { return AudioParameterFloatAttributes().withStringFromValueFunction (fn); };
+
     ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Trigger",
                   StringArray { "Internal", "MIDI", "Audio" }, 0));
     ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "length", 1 }, "Length",
                   StringArray { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars" }, 2));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "depth", 1 }, "Depth", NR (0.f, 1.f, 0.001f), 1.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "mix", 1 }, "Mix", NR (0.f, 1.f, 0.001f), 1.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Smooth", NR (0.f, 50.f, 0.1f), 3.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "offset", 1 }, "Offset", NR (-0.5f, 0.5f, 0.001f), 0.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "hpf", 1 }, "SC HPF", NR (20.f, 2000.f, 1.f, 0.4f), 20.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "lpf", 1 }, "SC LPF", NR (200.f, 20000.f, 1.f, 0.4f), 20000.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "thr", 1 }, "Threshold", NR (-60.f, 0.f, 0.1f), -24.f));
-    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "out", 1 }, "Output", NR (-24.f, 12.f, 0.1f), 0.f));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "depth", 1 }, "Depth", NR (0.f, 1.f, 0.001f), 1.f, attr (pct)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "mix", 1 }, "Mix", NR (0.f, 1.f, 0.001f), 1.f, attr (pct)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Smooth", NR (0.f, 50.f, 0.1f), 3.f, attr (ms)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "offset", 1 }, "Offset", NR (-0.5f, 0.5f, 0.001f), 0.f, attr (pct)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "hpf", 1 }, "SC HPF", NR (20.f, 2000.f, 1.f, 0.4f), 20.f, attr (hz)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "lpf", 1 }, "SC LPF", NR (200.f, 20000.f, 1.f, 0.4f), 20000.f, attr (hz)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "thr", 1 }, "Threshold", NR (-60.f, 0.f, 0.1f), -24.f, attr (db)));
+    ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "out", 1 }, "Output", NR (-24.f, 12.f, 0.1f), 0.f, attr (db)));
 
     ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "curveSel", 1 }, "Curve",
                   StringArray { "A", "B", "C", "D" }, 0));
