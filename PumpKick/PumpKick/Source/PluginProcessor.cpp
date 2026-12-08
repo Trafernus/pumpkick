@@ -3,15 +3,67 @@
 
 using Coeffs = juce::dsp::IIR::Coefficients<float>;
 
-const std::array<std::array<float, 8>, 4>& PumpKickProcessor::presets()
+namespace
 {
-    static const std::array<std::array<float, 8>, 4> p {{
-        {{ 0.f, .05f, .25f, .50f, .75f, .90f, .97f, 1.f }},  // Classic
-        {{ 0.f, 0.f,  .10f, .30f, .60f, .85f, .95f, 1.f }},  // Hard
-        {{ .30f, .45f, .60f, .75f, .85f, .92f, .97f, 1.f }}, // Soft
-        {{ 0.f, 0.f,  0.f,  .20f, .55f, .85f, 1.f,  1.f }}  // Late
+float sm (float x) { x = juce::jlimit (0.0f, 1.0f, x); return x * x * (3.0f - 2.0f * x); }
+float expo (float x) { return (1.0f - std::exp (-5.0f * x)) / (1.0f - std::exp (-5.0f)); }
+}
+
+const std::array<PumpKickProcessor::CurvePreset, PumpKickProcessor::numShapes>& PumpKickProcessor::curvePresets()
+{
+    static const std::array<CurvePreset, numShapes> p {{
+        { "Classic",    [] (float x) { return expo (x); } },
+        { "Pump",       [] (float x) { return sm (x); } },
+        { "Late Pump",  [] (float x) { return sm ((x - 0.18f) / 0.82f); } },
+        { "Hard Gate",  [] (float x) { return sm ((x - 0.10f) / 0.08f); } },
+        { "Half Duck",  [] (float x) { return 0.45f + 0.55f * expo (x); } },
+        { "Linear",     [] (float x) { return x; } },
+        { "Slow In",    [] (float x) { return x * x; } },
+        { "Fast Out",   [] (float x) { return std::sqrt (x); } },
+        { "Half Gate",  [] (float x) { return sm ((x - 0.50f) / 0.07f); } },
+        { "Bell",       [] (float x) { return std::sin (3.14159265f * x); } },
+        { "Reverse",    [] (float x) { return 1.0f - x; } },
+        { "Double",     [] (float x) { return x < 0.5f ? sm (x * 2.0f) : sm ((x - 0.5f) * 2.0f); } },
+        { "Triple",     [] (float x) { const float t = x * 3.0f; const int k = juce::jmin (2, (int) t); return sm (t - (float) k); } },
+        { "Stutter",    [] (float x) { const int k = juce::jmin (3, (int) (x * 4.0f)); return (k % 2 == 0) ? 0.15f : 1.0f; } },
+        { "Soft Duck",  [] (float x) { return 0.65f + 0.35f * sm (x); } },
+        { "Quick Rise", [] (float x) { return juce::jmin (1.0f, x * 2.2f); } }
     }};
     return p;
+}
+
+float PumpKickProcessor::curveValue (int shape, int i)
+{
+    const auto& cp = curvePresets()[(size_t) juce::jlimit (0, numShapes - 1, shape)];
+    return juce::jlimit (0.0f, 1.0f, cp.fn ((float) i / (float) (numNodes - 1)));
+}
+
+int PumpKickProcessor::matchingShape (const float* nodes)
+{
+    for (int s = 0; s < numShapes; ++s)
+    {
+        float worst = 0.0f;
+        for (int i = 0; i < numNodes; ++i) worst = juce::jmax (worst, std::abs (nodes[i] - curveValue (s, i)));
+        if (worst < 0.02f) return s;
+    }
+    return -1;
+}
+
+void PumpKickProcessor::readNodes (int slot, float* out)
+{
+    for (int i = 0; i < numNodes; ++i)
+        out[i] = apvts.getParameter (nodeId (slot, i))->getValue();
+}
+
+void PumpKickProcessor::applyShape (int slot, int shape)
+{
+    for (int i = 0; i < numNodes; ++i)
+        if (auto* p = apvts.getParameter (nodeId (slot, i)))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (curveValue (shape, i));
+            p->endChangeGesture();
+        }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout PumpKickProcessor::createLayout()
@@ -39,13 +91,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout PumpKickProcessor::createLay
     ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "thr", 1 }, "Threshold", NR (-60.f, 0.f, 0.1f), -24.f, attr (db)));
     ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "out", 1 }, "Output", NR (-24.f, 12.f, 0.1f), 0.f, attr (db)));
 
-    ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "curveSel", 1 }, "Curve",
-                  StringArray { "A", "B", "C", "D" }, 0));
+    StringArray slotNames;
+    for (int s = 0; s < numSlots; ++s) slotNames.add (String (s + 1));
+    ps.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "curveSel", 1 }, "Curve", slotNames, 0));
     for (int s = 0; s < numSlots; ++s)
         for (int i = 0; i < numNodes; ++i)
             ps.push_back (std::make_unique<AudioParameterFloat> (ParameterID { nodeId (s, i), 1 },
-                          "Curve " + String::charToString ((juce_wchar) ('A' + s)) + " " + String (i + 1),
-                          NR (0.f, 1.f, 0.001f), presets()[(size_t) s][(size_t) i]));
+                          "Curve " + String (s + 1) + " pt " + String (i + 1), NR (0.f, 1.f, 0.001f), curveValue (s, i),
+                          AudioParameterFloatAttributes().withAutomatable (false)));
 
     return { ps.begin(), ps.end() };
 }

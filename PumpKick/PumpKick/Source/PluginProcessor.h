@@ -8,7 +8,7 @@
 class PumpKickProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr int numNodes = 8, numSlots = 4, waveSize = 512;
+    static constexpr int numNodes = 16, numSlots = 8, numShapes = 16, waveSize = 512;
     static juce::String nodeId (int slot, int i) { return "c" + juce::String (slot) + "n" + juce::String (i); }
     static constexpr double lengthBeats[6] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0 };
 
@@ -36,7 +36,12 @@ public:
     void setStateInformation (const void*, int) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
-    static const std::array<std::array<float, 8>, 4>& presets();
+    struct CurvePreset { const char* name; float (*fn) (float); };
+    static const std::array<CurvePreset, numShapes>& curvePresets();
+    static float curveValue (int shape, int i);
+    static int matchingShape (const float* nodes);
+    void applyShape (int slot, int shape);
+    void readNodes (int slot, float* out);
 
     // 0 = ducked, 1 = unity. p in [0,1]
     static float evalCurve (const float* n, float p)

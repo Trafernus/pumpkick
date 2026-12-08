@@ -3,6 +3,7 @@
 #include "LookAndFeel.h"
 
 //==============================================================================
+// Main display: waveform (in/out) + editable sidechain curve
 class CurveComponent : public juce::Component, private juce::Timer
 {
 public:
@@ -10,24 +11,46 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (djamp::panel);
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
-        g.setColour (djamp::border);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 8.0f, 1.0f);
+        auto full = getLocalBounds().toFloat();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xff141414), 0.0f, 0.0f,
+                                                 juce::Colour (0xff090909), 0.0f, full.getBottom(), false));
+        g.fillRoundedRectangle (full, 10.0f);
 
         auto b = area();
-        g.setColour (juce::Colours::white.withAlpha (0.05f));
-        for (int i = 0; i <= 8; ++i)
-            g.drawVerticalLine ((int) (b.getX() + b.getWidth() * (float) i / 8.0f), b.getY(), b.getBottom());
-        for (int j = 0; j <= 4; ++j)
+        for (int i = 0; i <= 16; ++i)
+        {
+            g.setColour (juce::Colours::white.withAlpha (i % 4 == 0 ? 0.08f : 0.03f));
+            g.drawVerticalLine ((int) (b.getX() + b.getWidth() * (float) i / 16.0f), b.getY(), b.getBottom());
+        }
+        g.setColour (juce::Colours::white.withAlpha (0.03f));
+        for (int j = 1; j < 4; ++j)
             g.drawHorizontalLine ((int) (b.getY() + b.getHeight() * (float) j / 4.0f), b.getX(), b.getRight());
 
+        // waveform
+        constexpr int N = PumpKickProcessor::waveSize;
+        const int w0 = proc.wavePos.load();
+        const float mid = b.getCentreY(), half = b.getHeight() * 0.46f, bw = b.getWidth() / (float) N + 0.5f;
+        auto drawWave = [&] (const auto& arr, juce::Colour c)
+        {
+            juce::Path pth;
+            for (int k = 0; k < N; ++k)
+            {
+                const float v = juce::jlimit (0.0f, 1.0f, arr[(size_t) ((w0 + k) % N)].load());
+                pth.addRectangle (b.getX() + b.getWidth() * (float) k / (float) N, mid - v * half, bw, 2.0f * v * half);
+            }
+            g.setColour (c);
+            g.fillPath (pth);
+        };
+        drawWave (proc.waveIn, juce::Colour (0xff8c8c8c).withAlpha (0.38f));
+        drawWave (proc.waveOut, djamp::accent.withAlpha (0.35f));
+
+        // curve
         float nd[PumpKickProcessor::numNodes];
         read (nd);
         juce::Path path;
-        for (int x = 0; x <= 240; ++x)
+        for (int x = 0; x <= 300; ++x)
         {
-            const float p = (float) x / 240.0f;
+            const float p = (float) x / 300.0f;
             const float px = b.getX() + p * b.getWidth();
             const float py = b.getBottom() - PumpKickProcessor::evalCurve (nd, p) * b.getHeight();
             if (x == 0) path.startNewSubPath (px, py); else path.lineTo (px, py);
@@ -36,43 +59,49 @@ public:
         fill.lineTo (b.getRight(), b.getBottom());
         fill.lineTo (b.getX(), b.getBottom());
         fill.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (djamp::accent.withAlpha (0.38f), 0.0f, b.getY(),
-                                                 djamp::accent2.withAlpha (0.02f), 0.0f, b.getBottom(), false));
+        g.setGradientFill (juce::ColourGradient (djamp::accent.withAlpha (0.20f), 0.0f, b.getY(),
+                                                 djamp::accent.withAlpha (0.0f), 0.0f, b.getBottom(), false));
         g.fillPath (fill);
-        g.setColour (djamp::accent.withAlpha (0.18f));
-        g.strokePath (path, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (djamp::accent);
-        g.strokePath (path, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath (path, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         for (int i = 0; i < PumpKickProcessor::numNodes; ++i)
         {
             const float px = b.getX() + b.getWidth() * (float) i / (float) (PumpKickProcessor::numNodes - 1);
             const float py = b.getBottom() - nd[i] * b.getHeight();
             const bool on = (i == hover || i == sel);
-            const float r = on ? 7.5f : 5.5f;
-            g.setColour (djamp::bg);
+            const float r = on ? 6.5f : 4.0f;
+            g.setColour (on ? juce::Colours::white : djamp::bg);
             g.fillEllipse (px - r, py - r, r * 2.0f, r * 2.0f);
-            g.setColour (on ? juce::Colours::white : djamp::accent);
-            g.drawEllipse (px - r, py - r, r * 2.0f, r * 2.0f, 2.0f);
+            g.setColour (djamp::accent);
+            g.drawEllipse (px - r, py - r, r * 2.0f, r * 2.0f, 1.8f);
         }
 
+        // playhead
         const float hx = b.getX() + proc.uiPhase.load() * b.getWidth();
-        g.setColour (djamp::hot.withAlpha (0.9f));
+        g.setColour (juce::Colours::white.withAlpha (0.9f));
         g.fillRect (hx - 0.75f, b.getY(), 1.5f, b.getHeight());
+        g.setColour (juce::Colour (0xff3a3a3a));
+        g.fillRoundedRectangle (hx - 8.0f, b.getY() - 2.0f, 16.0f, 16.0f, 3.0f);
 
+        // title
+        const int sh = PumpKickProcessor::matchingShape (nd);
         g.setColour (djamp::textLo);
-        g.setFont (djamp::font (11.0f));
-        g.drawText ("0 dB", (int) b.getX() + 4, (int) b.getY() + 2, 50, 14, juce::Justification::left);
-        g.drawText ("-inf", (int) b.getX() + 4, (int) b.getBottom() - 16, 50, 14, juce::Justification::left);
-        g.drawText ("CURVE " + juce::String::charToString ((juce::juce_wchar) ('A' + slot())),
-                    (int) b.getRight() - 90, (int) b.getY() + 2, 86, 14, juce::Justification::right);
+        g.setFont (djamp::font (11.0f, true, true));
+        g.drawText ("CURVE " + juce::String (slot() + 1) + "  -  "
+                        + (sh >= 0 ? juce::String (PumpKickProcessor::curvePresets()[(size_t) sh].name).toUpperCase() : juce::String ("CUSTOM")),
+                    (int) b.getX() + 6, (int) b.getBottom() - 18, 220, 14, juce::Justification::left);
+
+        g.setColour (djamp::border);
+        g.drawRoundedRectangle (full.reduced (0.5f), 10.0f, 1.0f);
     }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
         const int i = nodeAt (e.position.x);
-        const float nx = area().getX() + area().getWidth() * (float) i / (float) (PumpKickProcessor::numNodes - 1);
-        const int h = std::abs (e.position.x - nx) < 16.0f ? i : -1;
+        const auto b = area();
+        const float nx = b.getX() + b.getWidth() * (float) i / (float) (PumpKickProcessor::numNodes - 1);
+        const int h = std::abs (e.position.x - nx) < 12.0f ? i : -1;
         if (h != hover) { hover = h; repaint(); }
     }
     void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
@@ -101,13 +130,13 @@ public:
         if (auto* p = proc.apvts.getParameter (PumpKickProcessor::nodeId (s, i)))
         {
             p->beginChangeGesture();
-            p->setValueNotifyingHost (PumpKickProcessor::presets()[(size_t) s][(size_t) i]);
+            p->setValueNotifyingHost (PumpKickProcessor::curveValue (s, i));
             p->endChangeGesture();
         }
     }
 
 private:
-    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (18.0f, 20.0f); }
+    juce::Rectangle<float> area() const { return getLocalBounds().toFloat().reduced (14.0f, 18.0f); }
     int slot() const { return (int) proc.apvts.getRawParameterValue ("curveSel")->load(); }
     int nodeAt (float x) const
     {
@@ -132,51 +161,66 @@ private:
 };
 
 //==============================================================================
-class WaveformComponent : public juce::Component, private juce::Timer
+// 2 x 8 grid of sidechain wave presets with drawn icons
+class ShapeGrid : public juce::Component, private juce::Timer
 {
 public:
-    explicit WaveformComponent (PumpKickProcessor& p) : proc (p) { startTimerHz (30); }
+    explicit ShapeGrid (PumpKickProcessor& p) : proc (p) { startTimerHz (10); }
 
     void paint (juce::Graphics& g) override
     {
-        g.setColour (djamp::panel);
-        g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
-        g.setColour (djamp::border);
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 8.0f, 1.0f);
-
-        auto b = getLocalBounds().toFloat().reduced (14.0f, 8.0f);
-        constexpr int N = PumpKickProcessor::waveSize;
-        const int w0 = proc.wavePos.load();
-        const float mid = b.getCentreY(), half = b.getHeight() * 0.5f, bw = b.getWidth() / (float) N + 0.5f;
-
-        auto draw = [&] (const auto& arr, juce::Colour c)
+        auto b = getLocalBounds().toFloat();
+        const float cw = b.getWidth() / 8.0f, ch = b.getHeight() / 2.0f;
+        for (int idx = 0; idx < PumpKickProcessor::numShapes; ++idx)
         {
-            juce::Path pth;
-            for (int k = 0; k < N; ++k)
-            {
-                const float v = juce::jlimit (0.0f, 1.0f, arr[(size_t) ((w0 + k) % N)].load());
-                pth.addRectangle (b.getX() + b.getWidth() * (float) k / (float) N, mid - v * half, bw, 2.0f * v * half);
-            }
-            g.setColour (c);
-            g.fillPath (pth);
-        };
-        draw (proc.waveIn, juce::Colours::grey.withAlpha (0.4f));
-        draw (proc.waveOut, djamp::accent);
+            auto r = juce::Rectangle<float> ((float) (idx % 8) * cw, (float) (idx / 8) * ch, cw, ch).reduced (3.0f);
+            const bool on = idx == current, hov = idx == hover;
+            g.setColour (on ? djamp::accent : (hov ? juce::Colour (0xff353535) : djamp::btn));
+            g.fillRoundedRectangle (r, 7.0f);
 
-        g.setFont (djamp::font (10.0f, true));
-        g.setColour (juce::Colours::grey);
-        g.drawText ("IN", getWidth() - 74, 4, 30, 12, juce::Justification::right);
-        g.setColour (djamp::accent);
-        g.drawText ("OUT", getWidth() - 40, 4, 30, 12, juce::Justification::right);
+            auto ic = r.reduced (r.getWidth() * 0.2f, r.getHeight() * 0.24f);
+            juce::Path p;
+            for (int k = 0; k <= 24; ++k)
+            {
+                const float x = (float) k / 24.0f;
+                const float y = juce::jlimit (0.0f, 1.0f, PumpKickProcessor::curvePresets()[(size_t) idx].fn (x));
+                const float px = ic.getX() + x * ic.getWidth(), py = ic.getBottom() - y * ic.getHeight();
+                if (k == 0) p.startNewSubPath (px, py); else p.lineTo (px, py);
+            }
+            g.setColour (on ? juce::Colour (0xff121212) : (hov ? djamp::textHi : djamp::textLo));
+            g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+    }
+
+    void mouseMove (const juce::MouseEvent& e) override { setHover (indexAt (e.position)); }
+    void mouseExit (const juce::MouseEvent&) override { setHover (-1); }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int i = indexAt (e.position);
+        if (i >= 0) proc.applyShape ((int) proc.apvts.getRawParameterValue ("curveSel")->load(), i);
     }
 
 private:
-    void timerCallback() override { repaint(); }
+    int indexAt (juce::Point<float> p) const
+    {
+        const int c = (int) (p.x / ((float) getWidth() / 8.0f)), r = (int) (p.y / ((float) getHeight() / 2.0f));
+        return (c >= 0 && c < 8 && r >= 0 && r < 2) ? r * 8 + c : -1;
+    }
+    void setHover (int h) { if (h != hover) { hover = h; repaint(); } }
+    void timerCallback() override
+    {
+        float nd[PumpKickProcessor::numNodes];
+        proc.readNodes ((int) proc.apvts.getRawParameterValue ("curveSel")->load(), nd);
+        const int m = PumpKickProcessor::matchingShape (nd);
+        if (m != current) { current = m; repaint(); }
+    }
+
     PumpKickProcessor& proc;
+    int current = -1, hover = -1;
 };
 
 //==============================================================================
-// Group of radio-style buttons bound to a choice parameter
+// Pill-style radio buttons bound to a choice parameter
 class ChoiceButtons : public juce::Component
 {
 public:
@@ -187,6 +231,7 @@ public:
         {
             auto* b = btns.add (new juce::TextButton (names[i]));
             b->setClickingTogglesState (false);
+            b->getProperties().set ("pill", true);
             b->onClick = [this, i] { att.setValueAsCompleteGesture ((float) i); };
             addAndMakeVisible (b);
         }
@@ -203,7 +248,7 @@ public:
             auto rr = r.removeFromTop (rh);
             const int bw = rr.getWidth() / cols;
             for (int c = 0; c < cols && row * cols + c < n; ++c)
-                btns[row * cols + c]->setBounds (rr.removeFromLeft (bw).reduced (2));
+                btns[row * cols + c]->setBounds (rr.removeFromLeft (bw).reduced (1));
         }
     }
 
@@ -230,6 +275,7 @@ public:
 
 private:
     using SliderAtt = juce::AudioProcessorValueTreeState::SliderAttachment;
+    enum { kMix, kDepth, kSmooth, kOffset, kHpf, kLpf, kThr, kOut };
     struct Knob
     {
         juce::Slider s;
@@ -246,12 +292,12 @@ private:
     PumpKickProcessor& proc;
     djamp::DjampLookAndFeel laf;
     CurveComponent curve;
-    WaveformComponent wave;
-    ChoiceButtons trigger, lengthB, curveSel;
-    juce::ComboBox shape, preset;
+    ShapeGrid shapes;
+    ChoiceButtons triggerB, lengthB, slotB;
+    juce::ComboBox preset;
     juce::TextButton save { "SAVE" }, prev { "<" }, next { ">" };
     juce::Array<juce::File> presetFiles;
     std::array<Knob, 8> knobs;
 
-    juce::Rectangle<int> hdr, footR, panelR[4], capR[2];
+    juce::Rectangle<int> leftR, logoR;
 };
